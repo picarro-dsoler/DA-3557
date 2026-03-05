@@ -23,6 +23,83 @@ class NestedQuery:
             df = pd.read_sql(sql=self.query_2, con=connection)
         return df
 
+def getReportLabels(report_table):
+    query = f"""
+    SELECT R.Id AS ReportId,    
+        STRING_AGG(L.Title, ' | ') AS Label
+    FROM Report R
+    LEFT JOIN ReportLabel RL ON R.Id = RL.ReportId
+    LEFT JOIN Label L ON RL.LabelId = L.Id
+    WHERE R.Id IN (SELECT ReportId FROM {report_table}) AND
+    RL.IsActive = 1
+    GROUP BY R.Id
+    """
+    return query
+def emission_sources_table_query(report_table):
+    # Base query with necessary joins and conditions for label "Final Checkbox"
+    query = f"""
+    SELECT C.Name                                  AS CustomerName,
+        CASE
+                WHEN ReportType.Description = 'Compliance' THEN CONCAT('CR-', SUBSTRING(CONVERT(nvarchar(50), R.Id), 1, 6))
+                WHEN ReportType.Description = 'Emissions' THEN CONCAT('ER-', SUBSTRING(CONVERT(nvarchar(50), R.Id), 1, 6))
+                ELSE CONCAT('CR-', SUBSTRING(CONVERT(nvarchar(50), R.Id), 1, 6))
+        END AS ReportName,
+        R.ReportTitle,
+        R.DateStarted AS ReportDate,
+        UPPER(CONVERT(NVARCHAR(50), ES.Id))     AS EmissionSourceId,
+        ES.UniqueIdentifier, 
+        R.BuildNumber AS ReportBuildNumber,
+        RAC.AssetLengthKM AS ReportAssetLengthKm,
+        RC.PercentCoverageAssets AS ReportPercentCoverageAssets,
+        RA.ExternalId AS BoundaryName,
+        RAC.AssetLengthKM * RC.PercentCoverageAssets AS AssetCoveredLengthKm,
+        ES.CH4,
+        ES.ClassificationConfidence,
+        ES.Disposition,
+        EADT.Name AS EthaneDisposition,
+        ES.DetectionProbability,
+        ES.EmissionRate,
+        ES.EmissionRateAMean,
+        ES.EmissionRateAStd,
+        ES.EmissionRateGMean,
+        ES.EmissionRateGStd,
+        ES.EmissionRateLowerBound,
+        ES.EmissionRateUpperBound,
+        ES.EthaneRatio,
+        ES.EthaneRatioUncertainty,
+        ES.GeocodeAddress,
+        ES.GpsLatitude,
+        ES.GpsLongitude,
+        ES.IsFiltered,
+        ES.MaxAmplitude,
+        ES.MaxCarSpeed,
+        ES.MaxWindSpeed,
+        ES.MinWindSpeed,
+        ES.NumberOfPasses,
+        ES.NumberOfPeaks,
+        ES.PeakNumber,
+        ROUND(CAST(ES.NumberOfPeaks AS FLOAT) / NULLIF(CAST(ES.NumberOfPasses AS FLOAT), 0), 2) AS Persistence,
+        ES.PriorityScore,
+        ES.RankingGroup,
+        ES.ReportId,
+        ES.RepresentativePeakId,
+        ES.RepresentativeEmissionRate,
+        ES.RepresentativeBinLabel,
+        ES.PriorityScore2
+    FROM Customer C
+                JOIN Report R ON C.Id = R.CustomerID
+                JOIN EmissionSource ES ON R.Id = ES.ReportId
+                JOIN EthaneAnalysisDispositionTypes EADT ON ES.Disposition = EADT.Id
+                LEFT JOIN ReportCompliance RC ON R.Id = RC.ReportId
+                LEFT JOIN ReportStatusType RST ON R.ReportStatusTypeId = RST.Id
+                LEFT JOIN ReportArea RA ON R.Id = RA.ReportId
+                LEFT JOIN ReportAreaCovered RAC ON R.Id = RAC.ReportId
+                INNER JOIN ReportType ON R.ReportTypeId = ReportType.Id
+    WHERE R.Id IN (SELECT ReportId FROM {report_table}) 
+    AND (ES.Disposition = 1 OR ES.Disposition = 3)"""
+
+    return query
+
 def emission_sources_table_query_given_report_id(report_table):
     # Base query with necessary joins and conditions for label "Final Checkbox"
     query = f"""
@@ -35,7 +112,6 @@ def emission_sources_table_query_given_report_id(report_table):
         R.ReportTitle,
         R.DateStarted AS ReportDate,
         UPPER(CONVERT(NVARCHAR(50), ES.Id))     AS EmissionSourceId,
-        ES.Lisa.STAsText()                  AS LisaWkt4326,
         ES.UniqueIdentifier, 
         R.BuildNumber AS ReportBuildNumber,
         RAC.AssetLengthKM AS ReportAssetLengthKm,
@@ -75,17 +151,7 @@ def emission_sources_table_query_given_report_id(report_table):
         ES.RepresentativePeakId,
         ES.RepresentativeEmissionRate,
         ES.RepresentativeBinLabel,
-        ES.PriorityScore2,
-        STUFF((SELECT DISTINCT ' | ' + L.Title
-                    FROM ReportLabel RL
-                    INNER JOIN Label L ON RL.LabelId = L.Id
-                    WHERE RL.ReportId = R.Id AND RL.IsActive = 1
-                    FOR XML PATH(''), TYPE).value('.', 'NVARCHAR(MAX)'), 1, 2, '') AS Labels,
-                (SELECT COUNT(DISTINCT L.Title)
-                FROM ReportLabel RL
-                INNER JOIN Label L ON RL.LabelId = L.Id
-                WHERE RL.ReportId = R.Id AND RL.IsActive = 1) AS NumberOfLabels,
-        TZ.Description AS CommonTimeZone
+        ES.PriorityScore2
     FROM Customer C
                 JOIN Report R ON C.Id = R.CustomerID
                 JOIN EmissionSource ES ON R.Id = ES.ReportId
@@ -96,7 +162,6 @@ def emission_sources_table_query_given_report_id(report_table):
                 LEFT JOIN ReportAreaCovered RAC ON R.Id = RAC.ReportId
                 LEFT JOIN ReportFieldOfViewAggregated RFOVA ON R.Id = RFOVA.ReportId
                 INNER JOIN ReportType ON R.ReportTypeId = ReportType.Id
-                INNER JOIN TimeZone TZ ON R.TimeZoneId = TZ.Id
     WHERE R.Id IN (SELECT ReportId FROM {report_table}) 
     AND (ES.Disposition = 1 OR ES.Disposition = 3)"""
 
