@@ -49,6 +49,7 @@ def emission_sources_table_query(report_table):
         UPPER(CONVERT(NVARCHAR(50), ES.Id))     AS EmissionSourceId,
         ES.UniqueIdentifier, 
         R.BuildNumber AS ReportBuildNumber,
+        ES.Lisa.STAsText() AS LisaWkt4326,
         RAC.AssetLengthKM AS ReportAssetLengthKm,
         RC.PercentCoverageAssets AS ReportPercentCoverageAssets,
         RA.ExternalId AS BoundaryName,
@@ -244,6 +245,11 @@ def get_final_reports(customer_name, years=None, table_name = None):
     query = f"""
     SELECT 
         C.Name AS CustomerName,
+        CASE
+            WHEN ReportType.Description = 'Compliance' THEN CONCAT('CR-', SUBSTRING(CONVERT(nvarchar(50), R.Id), 1, 6))
+            WHEN ReportType.Description = 'Emissions' THEN CONCAT('ER-', SUBSTRING(CONVERT(nvarchar(50), R.Id), 1, 6))
+            ELSE CONCAT('CR-', SUBSTRING(CONVERT(nvarchar(50), R.Id), 1, 6))
+        END AS ReportName,
         R.Id AS ReportId,
         R.ReportTitle AS ReportTitle,
         L.Title AS Label,
